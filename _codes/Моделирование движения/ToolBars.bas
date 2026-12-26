@@ -8,12 +8,12 @@ Sub AddTBImagination()
     'Const DocPath = ThisDocument.Path
     'Dim DocPath As String
     
-'---Проверяем есть ли уже панель управления "Превращения"------------------------------
+'---Проверяем есть ли уже панель управления "Моделирование"------------------------------
     For i = 1 To Application.CommandBars.count
         If Application.CommandBars(i).Name = "Моделирование" Then Exit Sub
     Next i
 
-'---Создаем панель управления "Превращения"--------------------------------------------
+'---Создаем панель управления "Моделирование"--------------------------------------------
     Set Bar = Application.CommandBars.Add(position:=msoBarRight, Temporary:=True)
     With Bar
         .Name = "Моделирование"
@@ -48,12 +48,12 @@ Sub AddButtons()
         .FaceID = 150
         .BeginGroup = True
     End With
-'---Кнопка "Моделировать"-------------------------------------------------
+'---Кнопка "Моделировать обход"-------------------------------------------------
     With Bar.Controls.Add(Type:=msoControlButton)
-        .Caption = "Моделировать"
-        .tag = "FireModel"
-        .TooltipText = "Моделировать развитие пожара тактической моделью"
-        .FaceID = 896
+        .Caption = "Моделировать обход"
+        .tag = "ProfilacticsModel"
+        .TooltipText = "Моделировать обход помещений"
+        .FaceID = 1656
         .BeginGroup = False
     End With
    
@@ -82,8 +82,8 @@ Sub DeleteButtons()
 '---Удаление кнопки "Расчетная зона" из панели управления "Моделирование"------------------------
     Set Button = Bar.Controls("Расчетная зона")
     Button.Delete
-'---Удаление кнопки "Моделировать" из панели управления "Моделирование"------------------------
-    Set Button = Bar.Controls("Моделировать")
+'---Удаление кнопки "Моделировать обход" из панели управления "Моделирование"------------------------
+    Set Button = Bar.Controls("Моделировать обход")
     Button.Delete
 
     

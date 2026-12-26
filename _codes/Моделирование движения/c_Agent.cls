@@ -170,7 +170,7 @@ Dim path_tmp As Collection          ' Маршрут по точкам для лучшего места
     startX = startCell(0)
     startY = startCell(1)
 
-    '--- 4. Перебираем все рабочие места и ищем самое короткое достижимое
+    '--- 4. Перебираем все рабочие места и ищем самое ближнее достижимое
     bestLength = -1
     For Each item In work_places_col
         Set wp = Nothing
@@ -186,6 +186,9 @@ Dim path_tmp As Collection          ' Маршрут по точкам для лучшего места
 
                 '--- 4.2. Маршрут по ячейкам до этого рабочего места
                 Set cellPath = FindCellPathToWorkPlace(startX, startY, wp, seed)
+'                AddUniqueCollectionItem cellPath, wp.position
+'                cellPath.Add CStr(wp.position.X) & ":" & CStr(wp.position.Y)
+'                cellPath.Add wp.position
 
                 If Not cellPath Is Nothing Then
 
@@ -666,6 +669,8 @@ Dim part_of_dist As Double
                     Set next_pnt = Me.path.item(1)
                     dist = Me.position.Distance(next_pnt)
                 Else
+                    SetCellVal shp, "PinX", millimeters_to_inches(position.X)
+                    SetCellVal shp, "PinY", millimeters_to_inches(position.Y)
                     Exit Sub
                 End If
             Loop

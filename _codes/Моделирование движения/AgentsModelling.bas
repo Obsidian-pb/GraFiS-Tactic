@@ -112,8 +112,6 @@ Dim matrix As c_Matrix
             For Each profilactic In agents
                 If profilactic.path.count = 0 And profilactic.target Is Nothing Then
                     profilactic.FindNearestWorkPlace work_places, modeller.GRAIN
-'                    Set work_place = work_places.item(1)
-'                    profilactic.SetWorkPlace(work_place).FindPath work_place.position, modeller.GRAIN
                 End If
                 
                 ' Действие профилактика

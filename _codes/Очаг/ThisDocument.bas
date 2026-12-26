@@ -60,8 +60,8 @@ Private Sub Document_DocumentOpened(ByVal doc As IVDocument)
 '---Включаем показ окон
     VfB_NotShowPropertiesWindow = False
 
-''---Проверяем наличие обновлений
-'    fmsgCheckNewVersion.CheckUpdates
+'---Проверяем наличие обновлений
+    fmsgCheckNewVersion.CheckUpdates
 
 Set ButEventFireArea = New ClassFireArea
 Set ButEventStorm = New ClassStorm
@@ -102,7 +102,7 @@ Private Sub SquareAppEvents_CellChanged(ByVal cell As IVCell)
 'Процедура обновления списков в фигурах
 Dim ShpInd As Long '(64) - Площадь пожара
 'Dim shpFire As Visio.Shape 'Фигура Площадь пожара
-
+    
 '---Проверяем не произошло ли событие в мастере
     On Error GoTo EX
     If cell.Shape.ContainingMasterID >= 0 Then Exit Sub

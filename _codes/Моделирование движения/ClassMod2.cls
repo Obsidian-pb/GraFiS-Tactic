@@ -14,7 +14,7 @@ Attribute ComBut.VB_VarHelpID = -1
 
 
 Private Sub Class_Initialize()
-    Set ComBut = Application.CommandBars("Моделирование").Controls("Моделировать")
+    Set ComBut = Application.CommandBars("Моделирование").Controls("Моделировать обход")
 End Sub
 
 Private Sub Class_Terminate()
@@ -27,15 +27,13 @@ Private Sub ComBut_Click(ByVal Ctrl As Office.CommandBarButton, CancelDefault As
     
     Me.ShowModellingForm
     
-'    frm_modeling.Show
-    
 Exit Sub
 EX:
-    SaveLog Err, "Modelling_ComBut_Click"
+    SaveLog Err, "Modelling_profilactics_ComBut_Click"
 End Sub
 
 
 Public Sub ShowModellingForm()
-    frm_modeling.Show
+    F_InsertExtSquare.Show
 End Sub
 
