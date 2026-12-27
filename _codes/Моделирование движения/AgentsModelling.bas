@@ -16,6 +16,7 @@ End Type
 Private Declare Sub GetSystemTime Lib "kernel32" (st As SYSTEMTIME)
 
 Public work_places As Collection
+Public work_places_left As Collection       ' Осталось не распределено рабочих мест
 Public agents As Collection
 
 
@@ -49,15 +50,19 @@ Dim pnt As c_Point
 ' Simulation state variables
 Dim modeller As c_Modeller
 Dim matrix As c_Matrix
+Dim work_place_count As Integer
+Dim work_place_ready As Integer
 
     
     ' Активация переменных
     Set work_places = New Collection
+    Set work_places_left = New Collection
     Set agents = New Collection
     
     Set modeller = GetFireSquareTModeller
     Set matrix = modeller.GetMatrix
-
+    
+    
     
 '    If start_iter = 0 Then
     ' Находим все фигуры Агентов и рабочих мест
@@ -81,18 +86,21 @@ Dim matrix As c_Matrix
                 Set pnt = New c_Point
                 pnt.SetData CellVal(shp, "PinX", visMillimeters), CellVal(shp, "PinY", visMillimeters)
                 
-                work_place.Activate pnt, CellVal(shp, "Prop.number", visUnitsString), CellVal(shp, "Prop.area")
+                work_place.Activate shp, pnt, CellVal(shp, "Prop.area")
                 AddUniqueCollectionItem work_places, work_place
+                AddUniqueCollectionItem work_places_left, work_place
             End If
         End If
     Next shp
 '    End If
 
+    work_place_count = work_places.count
 
 '    Debug.Print "Рабочих мест: " & work_places.count & ", Профилактиков: " & agents.count
     F_InsertExtSquare.lblIter.Caption = "Рабочих мест: " & work_places.count & ", Профилактиков: " & agents.count
 
     i = start_iter
+    work_place_ready = 0
     Do
         
         ' Pause
@@ -106,12 +114,12 @@ Dim matrix As c_Matrix
             
             ' Тело программы
             '==========================================================
-            Debug.Print i & ") Прошло " & i * iter_time & " сек. Ждем " & iter_time * max_iters & " сек."
-            F_InsertExtSquare.lblIter.Caption = i & ") Прошло " & Int(i * iter_time) / 60 & " мин"
-            
             For Each profilactic In agents
                 If profilactic.path.count = 0 And profilactic.target Is Nothing Then
-                    profilactic.FindNearestWorkPlace work_places, modeller.GRAIN
+                    profilactic.FindNearestWorkPlace work_places_left, modeller.GRAIN
+                    If Not profilactic.target Is Nothing Then
+                        RemoveFromCollectionByKey work_places_left, profilactic.target.id
+                    End If
                 End If
                 
                 ' Действие профилактика
@@ -124,6 +132,7 @@ Dim matrix As c_Matrix
                         F_InsertExtSquare.lblState.Caption = i * iter_time & " сек: Помещение [" & wp_id & "] обследовано"
                         RemoveFromCollectionByKey work_places, wp_id
                         Set profilactic.target = Nothing
+                        work_place_ready = work_place_ready + 1
                         ' проверяем что у всех остальных Агентов не осталось этой же цели
 '                        For Each profilactic2 In agents
 '                            If Not profilactic2.target Is Nothing Then
@@ -142,7 +151,8 @@ Dim matrix As c_Matrix
             
             
             
-
+            Debug.Print i & ") Прошло " & i * iter_time & " сек. Ждем " & iter_time * max_iters & " сек."
+            F_InsertExtSquare.lblIter.Caption = i & ") Прошло " & Round(i * iter_time / 60, 1) & " мин. Обследовано " & work_place_ready & " помещений из " & work_place_count
             '==========================================================
         
         

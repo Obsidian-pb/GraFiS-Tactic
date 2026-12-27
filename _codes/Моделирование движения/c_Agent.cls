@@ -126,22 +126,22 @@ End Function
 
 Public Function FindNearestWorkPlace(ByRef work_places_col As Collection, Optional ByVal seed As Double = 0) As c_Agent
 ' Находит ближайшее к Агенту рабочее место из переданной коллекции
-' и устанавливает кратчайший маршрут к нему (Me.target и Me.path).
-' Близость оценивается по длине маршрута по сетке матрицы, а не по прямой,
-' поэтому ближайшим оказывается то место, до которого агент реально быстрее дойдёт.
+' и устанавливает маршрут к нему (Me.target и Me.path).
+' Поиск выполняется волновым алгоритмом (алгоритм Ли): от ячейки агента
+' по 8-связной сетке матрицы шаг за шагом расширяются "волны", и как только
+' волна дошла до ячейки с рабочим местом - поиск сразу прекращается.
+' Поэтому ближайшим считается место с минимальным числом шагов по сетке,
+' а не место, ближайшее по прямой линии.
 ' work_places_col - коллекция рабочих мест (c_WorkPlace)
 ' seed - размер ячейки матрицы (в миллиметрах); если не передан, берётся из Me.cellSize
 Dim startCell As Variant            ' Номера ячейки, в которой стоит агент: 0 - X, 1 - Y
 Dim startX As Long                  ' Номер ячейки агента по X
 Dim startY As Long                  ' Номер ячейки агента по Y
-Dim item As Variant                 ' Элемент перебираемой коллекции
-Dim wp As c_WorkPlace               ' Текущее перебираемое рабочее место
-Dim cellPath As Collection          ' Маршрут по ячейкам до текущего места
-Dim bestCellPath As Collection      ' Маршрут по ячейкам до лучшего (ближайшего) места
+Dim freeX As Long                   ' Ближайшая проходимая ячейка по X
+Dim freeY As Long                   ' Ближайшая проходимая ячейка по Y
+Dim cellPath As Collection          ' Маршрут по ячейкам до ближайшего места
 Dim bestWorkPlace As c_WorkPlace    ' Самое близкое рабочее место
-Dim pathLength As Double            ' Длина маршрута до текущего места
-Dim bestLength As Double            ' Длина маршрута до лучшего места
-Dim path_tmp As Collection          ' Маршрут по точкам для лучшего места
+Dim path_tmp As Collection          ' Маршрут по точкам для ближайшего места
 
     '--- 1. Уточняем размер ячейки: параметр или сохранённое в агенте свойство
     If seed <= 0 Then seed = Me.cellSize
@@ -170,144 +170,236 @@ Dim path_tmp As Collection          ' Маршрут по точкам для лучшего места
     startX = startCell(0)
     startY = startCell(1)
 
-    '--- 4. Перебираем все рабочие места и ищем самое ближнее достижимое
-    bestLength = -1
-    For Each item In work_places_col
-        Set wp = Nothing
-        '--- Работаем только с рабочими местами, остальные элементы коллекции пропускаем
-        If TypeName(item) = "c_WorkPlace" Then Set wp = item
-
-        If Not wp Is Nothing Then
-
-            '--- 4.1. Пропускаем места, с которых уже снята вся работа (work_value = 0),
-            '--- иначе агент будет возвращаться к отработанному месту,
-            '--- а так же места, у которых не заданы координаты
-            If wp.work_value > 0 And Not wp.position Is Nothing Then
-
-                '--- 4.2. Маршрут по ячейкам до этого рабочего места
-                Set cellPath = FindCellPathToWorkPlace(startX, startY, wp, seed)
-'                AddUniqueCollectionItem cellPath, wp.position
-'                cellPath.Add CStr(wp.position.X) & ":" & CStr(wp.position.Y)
-'                cellPath.Add wp.position
-
-                If Not cellPath Is Nothing Then
-
-                    '--- 4.3. Длина маршрута - сумма шагов между центрами ячеек
-                    pathLength = CellPathLength(cellPath)
-
-                    '--- 4.4. Запоминаем место, если это первый найденный маршрут
-                    '--- или если он короче ранее найденного
-                    If bestLength < 0 Or pathLength < bestLength Then
-                        bestLength = pathLength
-                        Set bestCellPath = cellPath
-                        Set bestWorkPlace = wp
-                    End If
-                End If
-            End If
+    '--- 4. Если агент оказался в стене (или в огне) - стартуем с ближайшей проходимой ячейки
+    If IsCellPassable(startX, startY) = False Then
+        If FindNearestPassableCell(startX, startY, freeX, freeY) = False Then
+            Set FindNearestWorkPlace = Me
+            Exit Function
         End If
-    Next item
+        startX = freeX
+        startY = freeY
+    End If
 
-    '--- 5. Ни одно место не достижимо - агент остаётся без цели
-    If bestWorkPlace Is Nothing Then
+    '--- 5. Волновой поиск ближайшего рабочего места:
+    '--- возвращается маршрут по ячейкам и само найденное место
+    Set cellPath = FindNearestWorkPlaceByWave(startX, startY, work_places_col, seed, bestWorkPlace)
+    If cellPath Is Nothing Or bestWorkPlace Is Nothing Then
+        '--- Ни одно место не достижимо - агент остаётся без цели
         Set FindNearestWorkPlace = Me
         Exit Function
     End If
 
-    '--- 6. Если рабочее место в той же ячейке, что и агент - идём прямо в его точку
-    If bestCellPath.count = 1 Then
+    '--- 6. Формируем маршрут по точкам (миллиметры)
+    If cellPath.count = 1 Then
+        '--- Рабочее место в той же ячейке, что и агент - идём прямо в его точку
         Set path_tmp = New Collection
         path_tmp.Add bestWorkPlace.position
     Else
-        '--- 7. Иначе переводим маршрут в точки и сглаживаем изломы
-        Set path_tmp = CellsToPoints(bestCellPath, seed)
+        '--- Переводим маршрут в точки и сглаживаем изломы "лесенки"
+        Set path_tmp = CellsToPoints(cellPath, seed)
         Set path_tmp = SmoothPath(path_tmp, seed)
         '--- Последняя точка - сама точка рабочего места, а не центр её ячейки
         path_tmp.Add bestWorkPlace.position
     End If
 
-    '--- 8. Устанавливаем свойства агента: цель и маршрут к ней
-    If Not bestWorkPlace Is Nothing Then
-        Set Me.target = bestWorkPlace
-    End If
+    '--- 7. Устанавливаем свойства агента: цель и маршрут к ней
+    Set Me.target = bestWorkPlace
     Set Me.path = path_tmp
 
 Set FindNearestWorkPlace = Me
 End Function
 
 
-Private Function FindCellPathToWorkPlace(ByVal startX As Long, ByVal startY As Long, _
-                                         ByRef wp As c_WorkPlace, ByVal seed As Double) As Collection
-' Маршрут по ячейкам от стартовой ячейки до рабочего места.
-' Возвращает Nothing, если точка вне матрицы или маршрут не найден
+Private Function FindNearestWorkPlaceByWave(ByVal startX As Long, ByVal startY As Long, _
+                                            ByRef work_places_col As Collection, ByVal seed As Double, _
+                                            ByRef outWorkPlace As c_WorkPlace) As Collection
+' Волновой алгоритм (алгоритм Ли) поиска ближайшего рабочего места.
+' Ячейка агента образует нулевую волну; затем волна шаг за шагом
+' распространяется на проходимые соседние ячейки (8 связей). Как только
+' обрабатываемая ячейка содержит рабочее место - поиск немедленно
+' прекращается, поэтому найденное место - ближайшее по числу шагов по сетке.
+' Возвращает маршрут по ячейкам (строки вида "x:y") от старта до найденного
+' места либо Nothing, если ни одно место не достижимо.
+' outWorkPlace - найденное (ближайшее) рабочее место
+Dim w As Long                       ' Количество ячеек матрицы по горизонтали
+Dim h As Long                       ' Количество ячеек матрицы по вертикали
+Dim wpIndex() As Long               ' Номер рабочего места в ячейке (-1 - места нет)
+Dim wpList() As c_WorkPlace         ' Список рабочих мест, участвующих в поиске
+Dim wpCount As Long                 ' Сколько рабочих мест участвует в поиске
+Dim queue() As Long                 ' Очередь волны (плоские индексы ячеек)
+Dim qHead As Long                   ' Указатель чтения из очереди
+Dim qTail As Long                   ' Указатель записи в очередь
+Dim dist() As Long                  ' Номер волны для ячейки (-1 - волна не дошла)
+Dim parent() As Long                ' Плоский индекс родительской ячейки
+Dim curIdx As Long                  ' Плоский индекс текущей ячейки волны
+Dim cX As Long                      ' Координата текущей ячейки по X
+Dim cY As Long                      ' Координата текущей ячейки по Y
+Dim nX As Long                      ' Координата соседа по X
+Dim nY As Long                      ' Координата соседа по Y
+Dim dX As Long                      ' Смещение по X при переборе соседей
+Dim dY As Long                      ' Смещение по Y при переборе соседей
+Dim item As Variant                 ' Элемент перебираемой коллекции
+Dim wp As c_WorkPlace               ' Очередное перебираемое рабочее место
 Dim wpCell As Variant               ' Номера ячейки рабочего места
 Dim wpX As Long                     ' Номер ячейки рабочего места по X
 Dim wpY As Long                     ' Номер ячейки рабочего места по Y
 Dim freeX As Long                   ' Ближайшая проходимая ячейка по X
 Dim freeY As Long                   ' Ближайшая проходимая ячейка по Y
+Dim foundIdx As Long                ' Номер найденного места в списке wpList
+Dim foundCell As Long               ' Плоский индекс ячейки найденного места
+Dim i As Long                       ' Счетчик цикла по X
+Dim j As Long                       ' Счетчик цикла по Y
+Dim idx As Long                     ' Рабочий индекс при восстановлении маршрута
+Dim chain() As String               ' Маршрут в обратном порядке (от места к старту)
+Dim n As Long                       ' Длина найденного маршрута
+Dim result As Collection            ' Результат - маршрут от старта до места
 
-    '--- 1. Переводим точку рабочего места в ячейку матрицы
-    wpCell = matrix.GetCellXY(wp.position, seed)
-    If wpCell(0) = -1 Then Exit Function
+    '--- 1. Размеры матрицы (индексы ячеек от 0 до DimensionX / DimensionY)
+    w = matrix.DimensionX + 1
+    h = matrix.DimensionY + 1
 
-    wpX = wpCell(0)
-    wpY = wpCell(1)
-
-    '--- 2. Если точка попала в стену или огонь - берём ближайшую проходимую ячейку
-    If IsCellPassable(wpX, wpY) = False Then
-        If FindNearestPassableCell(wpX, wpY, freeX, freeY) = False Then Exit Function
-        wpX = freeX
-        wpY = freeY
-    End If
-
-    '--- 3. Если рабочее место в той же ячейке, что и старт - маршрут из одной ячейки
-    If wpX = startX And wpY = startY Then
-        Set FindCellPathToWorkPlace = New Collection
-        FindCellPathToWorkPlace.Add CStr(wpX) & ":" & CStr(wpY)
-        Exit Function
-    End If
-
-    '--- 4. Поиск маршрута по сетке алгоритмом A*
-    Set FindCellPathToWorkPlace = FindPathInCells(startX, startY, wpX, wpY)
-End Function
-
-
-Private Function CellPathLength(ByRef cellPath As Collection) As Double
-' Длина маршрута по ячейкам, посчитанная в единицах ячеек:
-' шаг по ортогонали стоит 1, по диагонали - Sqr(2).
-' Нужна для сравнения маршрутов между собой при выборе ближайшего места
-Dim total As Double                 ' Накопленная длина маршрута
-Dim xy1() As String                 ' Координаты предыдущей ячейки
-Dim xy2() As String                 ' Координаты текущей ячейки
-Dim dX As Long                      ' Разница координат по X
-Dim dY As Long                      ' Разница координат по Y
-Dim i As Long                       ' Счетчик цикла по ячейкам маршрута
-
-    total = 0
-    If cellPath.count < 2 Then
-        CellPathLength = 0
-        Exit Function
-    End If
-
-    '--- Берём первую ячейку как предыдущую и идём по маршруту со второй
-    xy1 = Split(cellPath(1), ":")
-    For i = 2 To cellPath.count
-        xy2 = Split(cellPath(i), ":")
-
-        dX = Abs(CLng(xy2(0)) - CLng(xy1(0)))
-        dY = Abs(CLng(xy2(1)) - CLng(xy1(1)))
-
-        '--- Шаг по диагонали "стоит" корень из двух, по ортогонали - единицу
-        If dX > 0 And dY > 0 Then
-            total = total + Sqr(2)
-        Else
-            total = total + 1
-        End If
-
-        '--- Текущая ячейка становится предыдущей для следующего шага
-        xy1 = xy2
+    '--- 2. Инициализация служебных таблиц
+    ReDim wpIndex(0 To w - 1, 0 To h - 1)
+    ReDim dist(0 To w - 1, 0 To h - 1)
+    ReDim parent(0 To w - 1, 0 To h - 1)
+    ReDim wpList(0 To work_places_col.count)    ' Список мест - с запасом по размеру коллекции
+    For i = 0 To w - 1
+        For j = 0 To h - 1
+            wpIndex(i, j) = -1      ' В ячейке нет рабочего места
+            dist(i, j) = -1         ' Волна до ячейки ещё не дошла
+            parent(i, j) = -1       ' Родительской ячейки пока нет
+        Next j
     Next i
 
-    CellPathLength = total
+    '--- 3. Раскладываем рабочие места по ячейкам матрицы
+    wpCount = 0
+    For Each item In work_places_col
+        Set wp = Nothing
+        '--- Работаем только с рабочими местами, остальные элементы коллекции пропускаем
+        If TypeName(item) = "c_WorkPlace" Then Set wp = item
+
+        If Not wp Is Nothing Then
+            '--- Пропускаем места, с которых уже снята вся работа (work_value = 0),
+            '--- и места, у которых не заданы координаты
+            If wp.work_value > 0 And Not wp.position Is Nothing Then
+
+                '--- Переводим точку рабочего места в ячейку матрицы
+                wpCell = matrix.GetCellXY(wp.position, seed)
+                If wpCell(0) <> -1 Then
+                    wpX = wpCell(0)
+                    wpY = wpCell(1)
+
+                    '--- Точка попала в стену или огонь - берём ближайшую проходимую ячейку
+                    If IsCellPassable(wpX, wpY) = False Then
+                        If FindNearestPassableCell(wpX, wpY, freeX, freeY) Then
+                            wpX = freeX
+                            wpY = freeY
+                        Else
+                            wpX = -1        ' Проходимой ячейки рядом нет - место недостижимо
+                        End If
+                    End If
+
+                    '--- Регистрируем место в ячейке (первое место в ячейке считается главным)
+                    If wpX <> -1 Then
+                        If wpIndex(wpX, wpY) = -1 Then
+                            Set wpList(wpCount) = wp
+                            wpIndex(wpX, wpY) = wpCount
+                            wpCount = wpCount + 1
+                        End If
+                    End If
+                End If
+            End If
+        End If
+    Next item
+
+    '--- 4. Ни одного рабочего места в матрице - поиск не имеет смысла
+    If wpCount = 0 Then
+        Set FindNearestWorkPlaceByWave = Nothing
+        Exit Function
+    End If
+
+    '--- 5. Стартовая ячейка образует нулевую волну и помещается в очередь
+    ReDim queue(0 To w * h - 1)
+    qHead = 0
+    qTail = 1
+    queue(0) = startY * w + startX
+    dist(startX, startY) = 0
+    parent(startX, startY) = -1
+    foundIdx = -1
+
+    '--- 6. Основной цикл волнового алгоритма: пока очередь не опустеет
+    Do While qHead < qTail
+
+        ' 6.1. Берём из очереди очередную ячейку текущей волны
+        curIdx = queue(qHead)
+        qHead = qHead + 1
+        cX = curIdx Mod w
+        cY = curIdx \ w
+
+        ' 6.2. В ячейке есть рабочее место - волна дошла до ближайшего, выходим сразу
+        If wpIndex(cX, cY) >= 0 Then
+            foundIdx = wpIndex(cX, cY)
+            foundCell = curIdx
+            Exit Do
+        End If
+
+        ' 6.3. Перебор 8 соседей и порождение следующей волны
+        For dY = -1 To 1
+            For dX = -1 To 1
+
+                ' Текущую ячейку (смещение 0,0) пропускаем
+                If dX <> 0 Or dY <> 0 Then
+                    nX = cX + dX
+                    nY = cY + dY
+
+                    ' Сосед должен быть проходимым и ещё не захваченным волной
+                    If IsCellPassable(nX, nY) Then
+                        If dist(nX, nY) < 0 Then
+
+                            ' Диагональный шаг запрещен, если он срезает угол стены
+                            If (dX = 0 Or dY = 0) Or _
+                               (IsCellPassable(cX + dX, cY) And IsCellPassable(cX, cY + dY)) Then
+
+                                ' Номер волны соседа - на единицу больше текущего
+                                dist(nX, nY) = dist(cX, cY) + 1
+                                parent(nX, nY) = curIdx
+                                queue(qTail) = nY * w + nX
+                                qTail = qTail + 1
+                            End If
+                        End If
+                    End If
+                End If
+            Next dX
+        Next dY
+    Loop
+
+    '--- 7. Волна не дошла ни до одного рабочего места - выходим
+    If foundIdx < 0 Then
+        Set FindNearestWorkPlaceByWave = Nothing
+        Exit Function
+    End If
+
+    '--- 8. Запоминаем найденное (ближайшее) рабочее место
+    Set outWorkPlace = wpList(foundIdx)
+
+    '--- 9. Восстановление маршрута по ссылкам parent (от места к старту)
+    n = 0
+    idx = foundCell
+    Do
+        ReDim Preserve chain(0 To n)
+        chain(n) = CStr(idx Mod w) & ":" & CStr(idx \ w)
+        n = n + 1
+        idx = parent(idx Mod w, idx \ w)
+    Loop While idx >= 0
+
+    '--- 10. Разворачиваем цепочку в прямом порядке (от старта к месту)
+    Set result = New Collection
+    For i = n - 1 To 0 Step -1
+        result.Add chain(i)
+    Next i
+
+    '--- 11. Возвращаем маршрут по ячейкам
+    Set FindNearestWorkPlaceByWave = result
 End Function
 
 
